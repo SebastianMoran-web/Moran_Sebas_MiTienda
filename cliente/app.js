@@ -7,13 +7,20 @@ const HEADERS_SUPABASE = {
     "Prefer": "return=representation"
 };
 
+// =========================================================
+// ESTADO DE LA APLICACIÓN
+// =========================================================
 let categorias = [];
 let productos = [];
 let clientes = [];
+let valoraciones = [];
+let pedidosClienteActual = []; // [{ id, fecha_compra, items: [{ producto_id, cantidad }] }]
+let productosCompradosIds = new Set(); // IDs de productos que el cliente actual ha comprado
 let clienteActual = null;
 let carritoActualId = null;
-let itemsCarritoActual = []; // [{ producto_id, cantidad }]
+let itemsCarritoActual = [];
 let categoriaSeleccionada = "todos";
+let productosAleatoriosCache = [];
 
 // Referencias del DOM
 const selectCliente = document.getElementById("select-cliente");
@@ -29,27 +36,32 @@ const listaCarrito = document.getElementById("lista-carrito");
 const pieCarrito = document.getElementById("pie-carrito");
 const totalCarrito = document.getElementById("total-carrito");
 const btnComprar = document.getElementById("btn-comprar");
+const listaMisPedidos = document.getElementById("lista-mis-pedidos");
+const subtituloClientePedidos = document.getElementById("subtitulo-cliente-pedidos");
 
-// Iniciar aplicación
 document.addEventListener("DOMContentLoaded", async () => {
     iniciarCarrusel();
     configurarBotonesNavegacion();
 
     await cargarCatalogoDesdeSupabase();
+    await cargarValoracionesDesdeSupabase();
     await cargarClientesDesdeSupabase();
 
     document.addEventListener("click", (e) => {
-        if (e.target.closest("button")) {
+        if (e.target.closest("button") && !e.target.classList.contains("btn-repetir-pedido")) {
             alertaStock.classList.add("oculto");
         }
     });
 });
 
-// --- NAVEGACIÓN ---
 function configurarBotonesNavegacion() {
     document.getElementById("btn-logo-inicio").addEventListener("click", () => {
         seleccionarGenero("todos", "todos");
         window.scrollTo({ top: 0, behavior: "smooth" });
+    });
+
+    document.getElementById("btn-ir-pedidos").addEventListener("click", () => {
+        document.getElementById("seccion-mis-pedidos").scrollIntoView({ behavior: "smooth" });
     });
 
     document.getElementById("btn-ver-carrito-header").addEventListener("click", () => {
@@ -68,7 +80,6 @@ function configurarBotonesNavegacion() {
     });
 }
 
-// --- CARRUSEL DEL HERO ---
 function iniciarCarrusel() {
     const slides = document.querySelectorAll(".hero-slide");
     const contenedorPuntos = document.getElementById("carrusel-puntos");
@@ -112,9 +123,7 @@ function iniciarCarrusel() {
     reiniciarAutoplay();
 }
 
-// --- CONTROL DE AVISOS Y ERRORES HTTP ---
 function mostrarAviso(mensaje) {
-    // Evitar duplicar exactamente el mismo aviso rojo
     const existentes = Array.from(zonaAlertas.children).map(el => el.textContent);
     if (existentes.includes(mensaje)) return;
 
@@ -131,16 +140,15 @@ function mostrarAvisoStock(mensaje) {
     }, 0);
 }
 
-// Función auxiliar para peticiones GET con control de red y códigos HTTP (401, 403...)
-async function fetchSupabase(endpoint) {
+async function fetchSupabase(endpoint, opciones = {}) {
     let respuesta;
     try {
         respuesta = await fetch(`${SUPABASE_URL}/rest/v1/${endpoint}`, {
-            method: "GET",
-            headers: HEADERS_SUPABASE
+            method: opciones.method || "GET",
+            headers: { ...HEADERS_SUPABASE, ...(opciones.headers || {}) },
+            body: opciones.body
         });
     } catch (errorRed) {
-        // Falla DNS / URL mal escrita / sin internet
         throw new Error("No hay conexión");
     }
 
@@ -148,21 +156,21 @@ async function fetchSupabase(endpoint) {
         throw new Error(`HTTP_${respuesta.status}`);
     }
 
+    if (respuesta.status === 204) return null;
     return await respuesta.json();
 }
 
-// --- 1. CARGAR CATEGORÍAS Y PRODUCTOS DESDE SUPABASE ---
 async function cargarCatalogoDesdeSupabase() {
     try {
         categorias = await fetchSupabase("categorias?select=*&order=id.asc");
         productos = await fetchSupabase("productos?select=*&order=id.asc");
+        productosAleatoriosCache = barajarArray(productos).slice(0, 5);
 
         pintarSecciones();
-        pintarProductosAleatoriosInicio();
-        pintarProductos();
+        repintarTodasLasTarjetas();
     } catch (error) {
         if (error.message === "No hay conexión") {
-            mostrarAviso("No hay conexión");
+            mostrarAviso("No hay conexión con la base de datos.");
         } else if (error.message === "HTTP_401") {
             mostrarAviso("No se ha podido conectar con la tienda (401).");
         } else {
@@ -171,52 +179,58 @@ async function cargarCatalogoDesdeSupabase() {
     }
 }
 
-// --- 2. CARGAR CLIENTES DESDE SUPABASE ---
+async function cargarValoracionesDesdeSupabase() {
+    try {
+        valoraciones = await fetchSupabase("valoraciones?select=*");
+        repintarTodasLasTarjetas();
+    } catch (error) {
+        valoraciones = [];
+    }
+}
+
 async function cargarClientesDesdeSupabase() {
     try {
         clientes = await fetchSupabase("clientes?select=*&order=id.asc");
-
         pintarSelectorClientes();
+
         if (clientes.length > 0) {
             clienteActual = clientes[0];
-            await cargarCarritoDeCliente(clienteActual.id);
+            await sincronizarDatosDeCliente(clienteActual.id);
         }
     } catch (error) {
         selectCliente.innerHTML = `<option value="">Sin clientes</option>`;
         if (error.message === "No hay conexión") {
-            mostrarAviso("No hay conexión");
+            mostrarAviso("No hay conexión con la base de datos.");
         } else if (error.message === "HTTP_401") {
             mostrarAviso("No se ha podido conectar con la tienda (401).");
         } else {
-            // Caso de quitar el GRANT a clientes (403 Forbidden / 42501)
-            mostrarAviso("No se han podido cargar los clientes (sin permisos).");
+            mostrarAviso("No se han podido cargar los clientes.");
         }
     }
 }
 
-// --- 3. CARGAR O CREAR EL CARRITO DEL CLIENTE EN SUPABASE ---
+async function sincronizarDatosDeCliente(clienteId) {
+    await cargarCarritoDeCliente(clienteId);
+    await cargarHistorialPedidos(clienteId);
+    repintarTodasLasTarjetas();
+}
+
 async function cargarCarritoDeCliente(clienteId) {
     try {
-        // Buscar si el cliente tiene un carrito pendiente
         const carritos = await fetchSupabase(
             `carritos?cliente_id=eq.${clienteId}&estado=eq.pendiente&select=*`
         );
 
         if (carritos.length > 0) {
             carritoActualId = carritos[0].id;
-            // Traer sus líneas de carrito_productos
             itemsCarritoActual = await fetchSupabase(
                 `carrito_productos?carrito_id=eq.${carritoActualId}&select=producto_id,cantidad`
             );
         } else {
-            // Si no tiene carrito pendiente, le creamos uno nuevo en Supabase
-            const respCrear = await fetch(`${SUPABASE_URL}/rest/v1/carritos`, {
+            const nuevoCarrito = await fetchSupabase("carritos", {
                 method: "POST",
-                headers: HEADERS_SUPABASE,
                 body: JSON.stringify({ cliente_id: clienteId, estado: "pendiente" })
             });
-            if (!respCrear.ok) throw new Error(`HTTP_${respCrear.status}`);
-            const nuevoCarrito = await respCrear.json();
             carritoActualId = nuevoCarrito[0].id;
             itemsCarritoActual = [];
         }
@@ -225,11 +239,213 @@ async function cargarCarritoDeCliente(clienteId) {
     } catch (error) {
         itemsCarritoActual = [];
         pintarCarrito();
-        mostrarAviso("No se pudo sincronizar el carrito con la base de datos.");
+        mostrarAviso("No se pudo cargar el carrito del cliente.");
     }
 }
 
-// --- SECCIONES Y TARJETAS ---
+async function cargarHistorialPedidos(clienteId) {
+    subtituloClientePedidos.textContent = clienteActual ? `Cliente: ${clienteActual.nombre}` : "";
+    productosCompradosIds.clear();
+
+    try {
+        const carritosComprados = await fetchSupabase(
+            `carritos?cliente_id=eq.${clienteId}&estado=eq.comprado&select=id,fecha_compra&order=fecha_compra.desc.nullslast,id.desc`
+        );
+
+        if (!carritosComprados || carritosComprados.length === 0) {
+            pedidosClienteActual = [];
+            pintarMisPedidos();
+            return;
+        }
+
+        const idsCarritos = carritosComprados.map(c => c.id).join(",");
+        const lineas = await fetchSupabase(
+            `carrito_productos?carrito_id=in.(${idsCarritos})&select=carrito_id,producto_id,cantidad`
+        );
+
+        pedidosClienteActual = carritosComprados.map(c => {
+            const itemsDelPedido = lineas.filter(l => l.carrito_id === c.id);
+            itemsDelPedido.forEach(item => productosCompradosIds.add(item.producto_id));
+            return {
+                id: c.id,
+                fecha_compra: c.fecha_compra,
+                items: itemsDelPedido
+            };
+        });
+
+        pintarMisPedidos();
+    } catch (error) {
+        listaMisPedidos.innerHTML = `<p class="alerta-error">No se ha podido cargar el historial de pedidos.</p>`;
+    }
+}
+
+function pintarMisPedidos() {
+    listaMisPedidos.innerHTML = "";
+
+    if (pedidosClienteActual.length === 0) {
+        listaMisPedidos.innerHTML = `
+            <div class="mensaje-sin-pedidos">
+                Todavía no has hecho ningún pedido. ¡Explora el catálogo y estrena tu colección!
+            </div>
+        `;
+        return;
+    }
+
+    pedidosClienteActual.forEach(pedido => {
+        let totalPedido = 0;
+        const filasHTML = pedido.items.map(item => {
+            const prod = productos.find(p => p.id === item.producto_id);
+            const nombreProd = prod ? prod.nombre : `Producto #${item.producto_id}`;
+            const precioUnit = prod ? Number(prod.precio) : 0;
+            const subtotal = precioUnit * item.cantidad;
+            totalPedido += subtotal;
+
+            return `
+                <li>
+                    <span>${item.cantidad}x ${nombreProd}</span>
+                    <strong>${formatearEuro(subtotal)}</strong>
+                </li>
+            `;
+        }).join("");
+
+        const fechaFormateada = formatearFechaHora(pedido.fecha_compra);
+
+        const card = document.createElement("article");
+        card.className = "tarjeta-pedido";
+        card.innerHTML = `
+            <div class="pedido-cabecera">
+                <span class="pedido-fecha">${fechaFormateada}</span>
+                <span class="pedido-id-badge">Pedido #${pedido.id}</span>
+            </div>
+            <ul class="pedido-productos">
+                ${filasHTML}
+            </ul>
+            <div class="pedido-pie">
+                <span class="pedido-total">Total: ${formatearEuro(totalPedido)}</span>
+                <button class="btn-repetir-pedido">Repetir pedido</button>
+            </div>
+        `;
+
+        card.querySelector(".btn-repetir-pedido").addEventListener("click", () => repetirPedido(pedido));
+        listaMisPedidos.appendChild(card);
+    });
+}
+
+async function repetirPedido(pedido) {
+    if (!clienteActual || !carritoActualId) {
+        mostrarAvisoStock("No hay un cliente o carrito activo.");
+        return;
+    }
+
+    let avisosFaltaStock = [];
+    let unidadesAnadidas = 0;
+
+    try {
+        for (const item of pedido.items) {
+            const prod = productos.find(p => p.id === item.producto_id);
+            if (!prod) continue;
+
+            const enCarrito = itemsCarritoActual.find(i => i.producto_id === prod.id);
+            const cantActualEnCarrito = enCarrito ? enCarrito.cantidad : 0;
+            const disponibleParaAnadir = prod.stock - cantActualEnCarrito;
+
+            if (disponibleParaAnadir <= 0) {
+                avisosFaltaStock.push(`${prod.nombre} (agotado)`);
+                continue;
+            }
+
+            const cantidadAMeter = Math.min(item.cantidad, disponibleParaAnadir);
+            if (cantidadAMeter < item.cantidad) {
+                avisosFaltaStock.push(`${prod.nombre} (solo se pudieron añadir ${cantidadAMeter} de ${item.cantidad})`);
+            }
+
+            if (enCarrito) {
+                const nuevaCant = cantActualEnCarrito + cantidadAMeter;
+                await fetchSupabase(
+                    `carrito_productos?carrito_id=eq.${carritoActualId}&producto_id=eq.${prod.id}`,
+                    {
+                        method: "PATCH",
+                        body: JSON.stringify({ cantidad: nuevaCant })
+                    }
+                );
+                enCarrito.cantidad = nuevaCant;
+            } else {
+                await fetchSupabase("carrito_productos", {
+                    method: "POST",
+                    body: JSON.stringify({
+                        carrito_id: carritoActualId,
+                        producto_id: prod.id,
+                        cantidad: cantidadAMeter
+                    })
+                });
+                itemsCarritoActual.push({ producto_id: prod.id, cantidad: cantidadAMeter });
+            }
+
+            unidadesAnadidas += cantidadAMeter;
+        }
+
+        pintarCarrito();
+        layoutTienda.scrollIntoView({ behavior: "smooth" });
+
+        if (avisosFaltaStock.length > 0) {
+            mostrarAvisoStock(`Stock limitado al repetir pedido: ${avisosFaltaStock.join(" · ")}`);
+        } else if (unidadesAnadidas > 0) {
+            alertaStock.classList.add("oculto");
+        }
+    } catch (error) {
+        mostrarAviso("No hay conexión: no se pudo repetir el pedido en la base de datos.");
+    }
+}
+
+async function guardarValoracion(productoId, puntuacion) {
+    if (!clienteActual) return;
+
+    try {
+        const existente = valoraciones.find(
+            v => v.cliente_id === clienteActual.id && v.producto_id === productoId
+        );
+
+        if (existente) {
+            const res = await fetchSupabase(
+                `valoraciones?cliente_id=eq.${clienteActual.id}&producto_id=eq.${productoId}`,
+                {
+                    method: "PATCH",
+                    body: JSON.stringify({ puntuacion })
+                }
+            );
+            existente.puntuacion = res && res[0] ? res[0].puntuacion : puntuacion;
+        } else {
+            const res = await fetchSupabase("valoraciones", {
+                method: "POST",
+                body: JSON.stringify({
+                    cliente_id: clienteActual.id,
+                    producto_id: productoId,
+                    puntuacion
+                })
+            });
+            if (res && res[0]) {
+                valoraciones.push(res[0]);
+            } else {
+                valoraciones.push({ cliente_id: clienteActual.id, producto_id: productoId, puntuacion });
+            }
+        }
+
+        repintarTodasLasTarjetas();
+    } catch (error) {
+        mostrarAviso("No se pudo guardar tu valoración. Revisa la conexión con la base de datos.");
+    }
+}
+
+function obtenerResumenValoracion(productoId) {
+    const vals = valoraciones.filter(v => v.producto_id === productoId);
+    if (vals.length === 0) {
+        return { texto: "Sin valoraciones", tiene: false };
+    }
+    const suma = vals.reduce((acc, v) => acc + Number(v.puntuacion), 0);
+    const media = (suma / vals.length).toFixed(1).replace(".", ",");
+    return { texto: `★ ${media} (${vals.length})`, tiene: true };
+}
+
 function pintarSecciones() {
     selectCategoria.innerHTML = `<option value="todos" data-nombre="todos">Todos los géneros</option>`;
 
@@ -263,14 +479,21 @@ function barajarArray(arrayOriginal) {
     return copia;
 }
 
+function repintarTodasLasTarjetas() {
+    pintarProductosAleatoriosInicio();
+    pintarProductos();
+}
+
 function pintarProductosAleatoriosInicio() {
     gridAleatorios.innerHTML = "";
-    if (productos.length === 0) {
+    if (productosAleatoriosCache.length === 0) {
         gridAleatorios.innerHTML = `<p class="carrito-vacio">No hay productos</p>`;
         return;
     }
-    const seleccionados = barajarArray(productos).slice(0, 5);
-    seleccionados.forEach(prod => gridAleatorios.appendChild(crearTarjetaProducto(prod)));
+    productosAleatoriosCache.forEach(prod => {
+        const prodActualizado = productos.find(p => p.id === prod.id) || prod;
+        gridAleatorios.appendChild(crearTarjetaProducto(prodActualizado));
+    });
 }
 
 function pintarProductos() {
@@ -282,7 +505,6 @@ function pintarProductos() {
 
     infoResultados.textContent = `${filtrados.length} ${filtrados.length === 1 ? "vinilo disponible" : "vinilos en esta sección"}`;
 
-    // Caso controlado: Lista vacía (ej. si quitas la política RLS de productos)
     if (filtrados.length === 0) {
         gridProductos.innerHTML = `<p class="carrito-vacio" style="font-size: 1.1rem; padding: 1rem;">No hay productos</p>`;
         return;
@@ -304,15 +526,40 @@ function crearTarjetaProducto(prod) {
     const nombreGenero = catObj ? catObj.nombre : "Vinilo";
     const fotoFondo = prod.imagen || imagenesPorCategoria[prod.categoria_id] || imagenesPorCategoria[1];
 
+    const resumenVal = obtenerResumenValoracion(prod.id);
+    const puedeValorar = clienteActual && productosCompradosIds.has(prod.id);
+    const votoCliente = clienteActual
+        ? valoraciones.find(v => v.cliente_id === clienteActual.id && v.producto_id === prod.id)
+        : null;
+    const notaActual = votoCliente ? votoCliente.puntuacion : 0;
+
     const card = document.createElement("article");
     card.className = "tarjeta-producto";
     card.style.backgroundImage = `url('${fotoFondo}')`;
 
+    let htmlValorar = "";
+    if (puedeValorar) {
+        const botonesEstrellas = [1, 2, 3, 4, 5].map(num => `
+            <button type="button" class="btn-estrella ${num <= notaActual ? "activa" : ""}" data-nota="${num}" title="Puntuar con ${num}">★</button>
+        `).join("");
+
+        htmlValorar = `
+            <div class="zona-votar">
+                <span>${notaActual > 0 ? "Tu nota:" : "Valora tu compra:"}</span>
+                <div class="estrellas-interactivas">${botonesEstrellas}</div>
+            </div>
+        `;
+    }
+
     card.innerHTML = `
         <div class="tarjeta-overlay">
-            <span class="tarjeta-etiqueta-genero">${nombreGenero}</span>
+            <div class="tarjeta-top-meta">
+                <span class="tarjeta-etiqueta-genero">${nombreGenero}</span>
+                <span class="valoracion-badge ${resumenVal.tiene ? "" : "sin-val"}">${resumenVal.texto}</span>
+            </div>
             <h3>${prod.nombre}</h3>
             <p>${prod.descripcion || ""}</p>
+            ${htmlValorar}
             <div class="tarjeta-pie">
                 <span class="precio">${formatearEuro(Number(prod.precio))}</span>
                 ${agotado
@@ -322,6 +569,15 @@ function crearTarjetaProducto(prod) {
             </div>
         </div>
     `;
+
+    if (puedeValorar) {
+        card.querySelectorAll(".btn-estrella").forEach(btnEst => {
+            btnEst.addEventListener("click", () => {
+                const nota = Number(btnEst.dataset.nota);
+                guardarValoracion(prod.id, nota);
+            });
+        });
+    }
 
     if (!agotado) {
         card.querySelector(".btn-anadir").addEventListener("click", () => anadirAlCarrito(prod.id));
@@ -345,12 +601,12 @@ function pintarSelectorClientes() {
         const idSeleccionado = Number(e.target.value);
         clienteActual = clientes.find(c => c.id === idSeleccionado) || null;
         if (clienteActual) {
-            await cargarCarritoDeCliente(clienteActual.id);
+            await sincronizarDatosDeCliente(clienteActual.id);
         }
     });
 }
 
-// --- OPERACIONES DE ESCRITURA EN SUPABASE (POST / PATCH / DELETE) ---
+// --- CARRITO Y COMPRA REAL ---
 async function anadirAlCarrito(productoId) {
     if (!clienteActual || !carritoActualId) {
         mostrarAvisoStock("No hay un cliente o carrito activo.");
@@ -370,30 +626,24 @@ async function anadirAlCarrito(productoId) {
 
     try {
         if (itemExistente) {
-            // Actualizar cantidad en carrito_productos (PATCH)
             const nuevaCant = cantidadActual + 1;
-            const resp = await fetch(
-                `${SUPABASE_URL}/rest/v1/carrito_productos?carrito_id=eq.${carritoActualId}&producto_id=eq.${productoId}`,
+            await fetchSupabase(
+                `carrito_productos?carrito_id=eq.${carritoActualId}&producto_id=eq.${productoId}`,
                 {
                     method: "PATCH",
-                    headers: HEADERS_SUPABASE,
                     body: JSON.stringify({ cantidad: nuevaCant })
                 }
             );
-            if (!resp.ok) throw new Error();
             itemExistente.cantidad = nuevaCant;
         } else {
-            // Insertar nueva fila en carrito_productos (POST)
-            const resp = await fetch(`${SUPABASE_URL}/rest/v1/carrito_productos`, {
+            await fetchSupabase("carrito_productos", {
                 method: "POST",
-                headers: HEADERS_SUPABASE,
                 body: JSON.stringify({
                     carrito_id: carritoActualId,
                     producto_id: productoId,
                     cantidad: 1
                 })
             });
-            if (!resp.ok) throw new Error();
             itemsCarritoActual.push({ producto_id: productoId, cantidad: 1 });
         }
 
@@ -421,15 +671,13 @@ async function cambiarCantidad(productoId, delta) {
         await eliminarDelCarrito(productoId);
     } else {
         try {
-            const resp = await fetch(
-                `${SUPABASE_URL}/rest/v1/carrito_productos?carrito_id=eq.${carritoActualId}&producto_id=eq.${productoId}`,
+            await fetchSupabase(
+                `carrito_productos?carrito_id=eq.${carritoActualId}&producto_id=eq.${productoId}`,
                 {
                     method: "PATCH",
-                    headers: HEADERS_SUPABASE,
                     body: JSON.stringify({ cantidad: nuevaCantidad })
                 }
             );
-            if (!resp.ok) throw new Error();
             item.cantidad = nuevaCantidad;
             pintarCarrito();
         } catch (error) {
@@ -442,14 +690,10 @@ async function eliminarDelCarrito(productoId) {
     if (!clienteActual || !carritoActualId) return;
 
     try {
-        const resp = await fetch(
-            `${SUPABASE_URL}/rest/v1/carrito_productos?carrito_id=eq.${carritoActualId}&producto_id=eq.${productoId}`,
-            {
-                method: "DELETE",
-                headers: HEADERS_SUPABASE
-            }
+        await fetchSupabase(
+            `carrito_productos?carrito_id=eq.${carritoActualId}&producto_id=eq.${productoId}`,
+            { method: "DELETE" }
         );
-        if (!resp.ok) throw new Error();
         itemsCarritoActual = itemsCarritoActual.filter(i => i.producto_id !== productoId);
         pintarCarrito();
     } catch (error) {
@@ -502,28 +746,58 @@ function pintarCarrito() {
     pieCarrito.classList.remove("oculto");
 }
 
-// Al confirmar compra, borra las líneas de carrito_productos en Supabase
+// Confirmar compra: guarda el carrito como 'comprado' con fecha_compra, descuenta stock y abre un nuevo carrito pendiente
 btnComprar.addEventListener("click", async () => {
     if (!clienteActual || !carritoActualId || itemsCarritoActual.length === 0) return;
 
     try {
-        const resp = await fetch(
-            `${SUPABASE_URL}/rest/v1/carrito_productos?carrito_id=eq.${carritoActualId}`,
-            {
-                method: "DELETE",
-                headers: HEADERS_SUPABASE
+        const ahoraISO = new Date().toISOString();
+
+        // 1. Marcar el carrito actual como 'comprado' y guardar fecha y hora exacta
+        await fetchSupabase(`carritos?id=eq.${carritoActualId}`, {
+            method: "PATCH",
+            body: JSON.stringify({
+                estado: "comprado",
+                fecha_compra: ahoraISO
+            })
+        });
+
+        // 2. Descontar el stock de cada producto comprado en Supabase
+        for (const item of itemsCarritoActual) {
+            const prod = productos.find(p => p.id === item.producto_id);
+            if (prod) {
+                const nuevoStock = Math.max(0, prod.stock - item.cantidad);
+                await fetchSupabase(`productos?id=eq.${prod.id}`, {
+                    method: "PATCH",
+                    body: JSON.stringify({ stock: nuevoStock })
+                });
+                prod.stock = nuevoStock;
             }
-        );
-        if (!resp.ok) throw new Error();
+        }
 
         alert(`Compra realizada por ${clienteActual.nombre} (${totalCarrito.textContent})`);
-        itemsCarritoActual = [];
-        pintarCarrito();
+
+        // 3. Crear un nuevo carrito pendiente vacío y recargar historial + estrellas
+        await sincronizarDatosDeCliente(clienteActual.id);
     } catch (error) {
-        mostrarAvisoStock("No se pudo procesar la compra en Supabase.");
+        mostrarAvisoStock("No se pudo procesar la compra. Revisa la conexión con Supabase.");
     }
 });
 
+// --- UTILIDADES ---
 function formatearEuro(numero) {
     return numero.toFixed(2).replace(".", ",") + " €";
+}
+
+function formatearFechaHora(isoString) {
+    if (!isoString) return "Fecha no registrada";
+    const fecha = new Date(isoString);
+    return fecha.toLocaleDateString("es-ES", {
+        day: "2-digit",
+        month: "2-digit",
+        year: "numeric"
+    }) + " · " + fecha.toLocaleTimeString("es-ES", {
+        hour: "2-digit",
+        minute: "2-digit"
+    });
 }
