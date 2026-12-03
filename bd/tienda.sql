@@ -58,6 +58,7 @@ INSERT INTO categorias (nombre) VALUES
 ('Pop'),
 ('Salsa');
 
+
 INSERT INTO productos (nombre, descripcion, precio, stock, categoria_id) VALUES
 -- Rock (categoria_id = 1)
 ('Angles - The Strokes', 'Angles es el cuarto álbum de estudio de la banda de rock estadounidense The Strokes, que fue lanzado el 21 de marzo de 2011 en el Reino Unido y un día después en los Estados Unidos.', 35.99, 5, 1),
