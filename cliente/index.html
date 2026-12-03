@@ -1,0 +1,218 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>MiTienda</title>
+    <link rel="stylesheet" href="estilos.css">
+</head>
+<body class="fondo-todos">
+
+    <!-- Cabecera -->
+    <header class="navbar">
+        <div class="navbar-inner">
+            <div class="marca" id="btn-logo-inicio">
+                <svg class="logo-vinilo" viewBox="0 0 48 48" fill="none" xmlns="http://www.w3.org/2000/svg">
+                    <circle cx="24" cy="24" r="22" fill="#18181B" stroke="#E7DEC8" stroke-width="2"/>
+                    <circle cx="24" cy="24" r="15" stroke="#3F3F46" stroke-width="1" stroke-dasharray="4 3"/>
+                    <circle cx="24" cy="24" r="8" fill="#D97706"/>
+                    <circle cx="24" cy="24" r="2.5" fill="#F5EFE6"/>
+                </svg>
+                <span class="titulo-tienda">MiTienda</span>
+            </div>
+
+            <div class="nav-controles">
+                <select id="select-cliente" aria-label="Seleccionar cliente">
+                    <option value="">Cargando clientes...</option>
+                </select>
+                <div class="badge-carrito" id="btn-ver-carrito-header">
+                    Carrito (<span id="contador-carrito">0</span>)
+                </div>
+            </div>
+        </div>
+    </header>
+
+    <!-- Hero con carrusel -->
+    <section class="hero-carrusel" id="hero-carrusel">
+        <div class="hero-slides" id="hero-slides">
+            <div class="hero-slide activo" data-genero="rock" style="background-image: linear-gradient(90deg, rgba(28,15,19,0.92) 0%, rgba(28,15,19,0.55) 100%), url('https://images.unsplash.com/photo-1511671782779-c97d3d27a1d4?auto=format&fit=crop&w=1400&q=80');">
+                <div class="hero-contenido">
+                    <span class="hero-etiqueta">Colección Eléctrica</span>
+                    <h1>Siente el peso del Rock en vinilo</h1>
+                    <p>Desde riffs alternativos hasta ediciones de colección listas para girar en tu plato.</p>
+                    <button class="btn-hero" data-ir-genero="rock">Explorar género Rock</button>
+                </div>
+            </div>
+
+            <div class="hero-slide" data-genero="ska" style="background-image: linear-gradient(90deg, rgba(24,24,27,0.92) 0%, rgba(24,24,27,0.55) 100%), url('https://images.unsplash.com/photo-1493225457124-a3eb161ffa5f?auto=format&fit=crop&w=1400&q=80');">
+                <div class="hero-contenido">
+                    <span class="hero-etiqueta">Ritmo Two-Tone</span>
+                    <h1>Descubre la energía del Ska</h1>
+                    <p>Metales, contratiempos y clásicos imprescindibles de Londres a Ciudad de México.</p>
+                    <button class="btn-hero" data-ir-genero="ska">Explorar género Ska</button>
+                </div>
+            </div>
+
+            <div class="hero-slide" data-genero="pop" style="background-image: linear-gradient(90deg, rgba(46,16,56,0.92) 0%, rgba(46,16,56,0.55) 100%), url('https://images.unsplash.com/photo-1518609878373-06d740f60d8b?auto=format&fit=crop&w=1400&q=80');">
+                <div class="hero-contenido">
+                    <span class="hero-etiqueta">Iconos & Novedades</span>
+                    <h1>El brillo del Pop en formato analógico</h1>
+                    <p>Ediciones especiales y éxitos que marcaron época con sonido cálido.</p>
+                    <button class="btn-hero" data-ir-genero="pop">Explorar género Pop</button>
+                </div>
+            </div>
+
+            <div class="hero-slide" data-genero="salsa" style="background-image: linear-gradient(90deg, rgba(67,20,7,0.92) 0%, rgba(67,20,7,0.55) 100%), url('https://images.unsplash.com/photo-1511192336575-5a79af67a629?auto=format&fit=crop&w=1400&q=80');">
+                <div class="hero-contenido">
+                    <span class="hero-etiqueta">Sabor Clásico</span>
+                    <h1>La fuerza de la Salsa de oro</h1>
+                    <p>Prensajes legendarios de Fania y joyas tropicales para coleccionistas.</p>
+                    <button class="btn-hero" data-ir-genero="salsa">Explorar género Salsa</button>
+                </div>
+            </div>
+        </div>
+
+        <button class="carrusel-flecha prev" id="btn-prev" aria-label="Anterior">❮</button>
+        <button class="carrusel-flecha next" id="btn-next" aria-label="Siguiente">❯</button>
+        <div class="carrusel-puntos" id="carrusel-puntos"></div>
+    </section>
+
+    <main class="contenedor">
+        <!-- Zona de avisos rojos generales (errores de carga) -->
+        <div id="zona-alertas" class="zona-alertas"></div>
+
+        <!-- 1. SECCIÓN RÁPIDA DE DISCOS ALEATORIOS (Debajo del Hero) -->
+        <section class="bloque-inicio">
+            <div class="cabecera-bloque">
+                <div>
+                    <span class="subtitulo-bloque">Selección aleatoria al entrar</span>
+                    <h2>Descubrimientos rápidos</h2>
+                </div>
+            </div>
+            <div id="grid-aleatorios" class="grid-productos">
+                <!-- 4 vinilos aleatorios en cada recarga -->
+            </div>
+        </section>
+
+        <!-- 2. BARRA DE SECCIÓN (Solo el desplegable) -->
+        <section class="barra-secciones" id="seccion-tienda">
+            <div class="selector-seccion-wrapper">
+                <label for="select-categoria">Explorar sección:</label>
+                <select id="select-categoria" class="select-categoria-grande">
+                    <option value="todos" data-nombre="todos">Todos los géneros</option>
+                </select>
+            </div>
+            <span id="info-resultados" class="info-resultados">Mostrando catálogo completo</span>
+        </section>
+
+        <!-- CATÁLOGO + CARRITO -->
+        <div id="layout-tienda" class="layout-tienda">
+            <section class="seccion-catalogo">
+                <div id="grid-productos" class="grid-productos">
+                    <!-- Las tarjetas con foto de fondo se generan desde app.js -->
+                </div>
+            </section>
+
+            <div class="columna-carrito">
+                <aside class="panel-carrito">
+                    <h2>Tu Selección</h2>
+                    <div id="lista-carrito" class="lista-carrito">
+                        <p class="carrito-vacio">Tu carrito está vacío</p>
+                    </div>
+                    <div id="pie-carrito" class="pie-carrito oculto">
+                        <div class="fila-total">
+                            <span>Total</span>
+                            <strong id="total-carrito">0,00 €</strong>
+                        </div>
+                        <button id="btn-comprar" class="btn-comprar">Confirmar Compra</button>
+                    </div>
+                </aside>
+
+                <div id="alerta-stock" class="alerta-error oculto" style="margin-top: 0.8rem;"></div>
+            </div>
+        </div>
+
+        <!-- 3. PRESENTACIÓN DE ARTISTAS / NOTAS DEL VENDEDOR -->
+        <section class="bloque-inicio">
+            <div class="cabecera-bloque">
+                <div>
+                    <span class="subtitulo-bloque">Nuestros sellos y sonidos</span>
+                    <h2>Artistas que hacen girar la tienda</h2>
+                </div>
+            </div>
+
+            <div class="grid-artistas-destacados">
+                <article class="tarjeta-editorial" style="background-image: linear-gradient(120deg, rgba(30,15,18,0.93) 45%, rgba(74,28,36,0.65) 100%), url('https://images.unsplash.com/photo-1598488035139-bdbb2231ce04?auto=format&fit=crop&w=800&q=80');">
+                    <span class="aviso-vendedor">Últimas novedades · Rock</span>
+                    <h3>La potencia de The Warning y The Strokes</h3>
+                    <p>Acabamos de recibir nuevas copias de <em>Everything's Falling</em> y clásicos indispensables del rock alternativo listos para envío inmediato.</p>
+                    <button class="btn-editorial" data-ir-genero="rock">Filtrar por Rock</button>
+                </article>
+
+                <article class="tarjeta-editorial" style="background-image: linear-gradient(120deg, rgba(59,18,6,0.93) 45%, rgba(154,52,18,0.65) 100%), url('https://images.unsplash.com/photo-1511192336575-5a79af67a629?auto=format&fit=crop&w=800&q=80');">
+                    <span class="aviso-vendedor">Ediciones históricas · Salsa</span>
+                    <h3>Descubre la salsa de Willie Colón, Rubén Blades y Bobby Valentín</h3>
+                    <p>Prensajes legendarios de la época dorada de Fania Records. Piezas muy buscadas por coleccionistas con unidades limitadas en almacén.</p>
+                    <button class="btn-editorial" data-ir-genero="salsa">Filtrar por Salsa</button>
+                </article>
+
+                <article class="tarjeta-editorial" style="background-image: linear-gradient(120deg, rgba(24,24,27,0.93) 45%, rgba(63,63,70,0.65) 100%), url('https://images.unsplash.com/photo-1470225620780-dba8ba36b745?auto=format&fit=crop&w=800&q=80');">
+                    <span class="aviso-vendedor">Selección del vendedor · Ska</span>
+                    <h3>Del Two-Tone británico al mestizaje de Maldita Vecindad</h3>
+                    <p>Explora nuestra curaduría de ritmos sincopados con ediciones de The Specials y joyas del ska en español.</p>
+                    <button class="btn-editorial" data-ir-genero="ska">Filtrar por Ska</button>
+                </article>
+
+                <article class="tarjeta-editorial" style="background-image: linear-gradient(120deg, rgba(46,16,56,0.93) 45%, rgba(112,26,117,0.65) 100%), url('https://images.unsplash.com/photo-1518609878373-06d740f60d8b?auto=format&fit=crop&w=800&q=80');">
+                    <span class="aviso-vendedor">Alta demanda · Pop</span>
+                    <h3>De Britney Spears a lo más nuevo de Sabrina Carpenter</h3>
+                    <p>Iconos generacionales en formato analógico. Consulta disponibilidad antes de que se agoten las últimas unidades.</p>
+                    <button class="btn-editorial" data-ir-genero="pop">Filtrar por Pop</button>
+                </article>
+            </div>
+        </section>
+
+        <!-- 4. RESEÑAS DE CLIENTES -->
+        <section class="bloque-inicio">
+            <div class="cabecera-bloque">
+                <div>
+                    <span class="subtitulo-bloque">Comunidad analógica</span>
+                    <h2>Lo que dicen quienes ya compran aquí</h2>
+                </div>
+            </div>
+
+            <div class="grid-resenas">
+                <article class="tarjeta-resena">
+                    <div class="resena-estrellas">★★★★★</div>
+                    <p class="resena-texto">"El prensaje de Siembra suena increíble, sin nada de ruido de fondo y con la carpeta impecable. Repetiré seguro."</p>
+                    <div class="resena-autor">
+                        <strong>Roberto Musso</strong>
+                        <span>Compró: Siembra - Willie Colón & Rubén Blades</span>
+                    </div>
+                </article>
+
+                <article class="tarjeta-resena">
+                    <div class="resena-estrellas">★★★★★</div>
+                    <p class="resena-texto">"Me encanta poder filtrar por género y ver al momento qué discos siguen en stock. El envío llegó súper protegido."</p>
+                    <div class="resena-autor">
+                        <strong>Daniela Villareal</strong>
+                        <span>Compró: Everything's Falling - The Warning</span>
+                    </div>
+                </article>
+
+                <article class="tarjeta-resena">
+                    <div class="resena-estrellas">★★★★☆</div>
+                    <p class="resena-texto">"Encontrar el debut de The Specials a ese precio hoy en día es una joya. Muy buena selección de catálogo."</p>
+                    <div class="resena-autor">
+                        <strong>Ringo Starr</strong>
+                        <span>Compró: The Specials - The Specials</span>
+                    </div>
+                </article>
+            </div>
+        </section>
+
+    </main>
+
+    <script src="app.js"></script>
+</body>
+</html>
