@@ -42,8 +42,8 @@ body.fondo-salsa {
 }
 
 .navbar-inner {
-    width: 100%;
-    max-width: 1800px;
+    width: 84%;
+    max-width: 1380px;
     margin: 0 auto;
     display: flex;
     justify-content: space-between;
@@ -168,17 +168,17 @@ body.fondo-salsa .btn-comprar {
 /* --- HERO CARRUSEL --- */
 .hero-carrusel {
     position: relative;
-    width: 96%;
-    max-width: 1800px;
-    margin: 1.5rem auto 0;
+    width: 100%;
+    max-width: 1380px;
+    margin: 2rem auto 0;
 }
 
 .hero-slides {
     position: relative;
-    height: 310px;
-    border-radius: 14px;
+    height: 460px; /* Más alto que los 390px de las tarjetas */
+    border-radius: 16px;
     overflow: hidden;
-    box-shadow: 0 10px 25px rgba(0, 0, 0, 0.18);
+    box-shadow: 0 12px 30px rgba(0, 0, 0, 0.25);
 }
 
 .hero-slide {
@@ -191,7 +191,7 @@ body.fondo-salsa .btn-comprar {
     transition: opacity 0.6s ease;
     display: flex;
     align-items: center;
-    padding: 2.5rem 4.5rem;
+    padding: 3rem 5rem;
 }
 
 .hero-slide.activo {
@@ -200,7 +200,7 @@ body.fondo-salsa .btn-comprar {
 }
 
 .hero-contenido {
-    max-width: 650px;
+    max-width: 100%;
     color: #FAF5EE;
 }
 
@@ -219,9 +219,9 @@ body.fondo-salsa .btn-comprar {
 }
 
 .hero-contenido h1 {
-    font-size: 2.2rem;
+    font-size: 2.6rem;
     line-height: 1.15;
-    margin-bottom: 0.6rem;
+    margin-bottom: 0.8rem;
 }
 
 .hero-contenido p {
@@ -288,11 +288,10 @@ body.fondo-salsa .btn-comprar {
     transform: scale(1.25);
 }
 
-/* --- CONTENEDOR PRINCIPAL --- */
 .contenedor {
-    width: 96%;
-    max-width: 1800px;
-    margin: 1.8rem auto 3.5rem;
+    width: 100%;
+    max-width: 1380px;
+    margin: 2rem auto 4rem;
     display: flex;
     flex-direction: column;
     gap: 2.2rem;
